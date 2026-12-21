@@ -261,6 +261,21 @@ def _extract_model_importances(model: Any, df: pd.DataFrame, target_col: str) ->
     elif hasattr(estimator, "coef_"):
         raw_scores = np.abs(np.asarray(estimator.coef_, dtype=float)).ravel()
         source_label = f"{type(estimator).__name__} |Coef|"
+    elif hasattr(estimator, "estimators_"):
+        # Support VotingClassifier / ensemble models by averaging child feature weights
+        sub_weights = []
+        for sub in estimator.estimators_:
+            leaf = sub.steps[-1][1] if hasattr(sub, "steps") else sub
+            w = None
+            if hasattr(leaf, "feature_importances_"):
+                w = np.asarray(leaf.feature_importances_, dtype=float)
+            elif hasattr(leaf, "coef_"):
+                w = np.abs(np.asarray(leaf.coef_, dtype=float)).ravel()
+            if w is not None and len(w) == len(feature_names) and w.sum() > 0:
+                sub_weights.append(w / w.sum())
+        if sub_weights:
+            raw_scores = np.mean(sub_weights, axis=0)
+            source_label = f"{type(estimator).__name__} Blended Importance"
 
     if raw_scores is not None and len(raw_scores) == len(feature_names) and raw_scores.sum() > 0:
         norm = (raw_scores / raw_scores.sum()) * 100.0
@@ -449,25 +464,30 @@ def plot_live_risk_comparison(input_dict: dict[str, Any], df: pd.DataFrame) -> g
     normal_df = df[(df["active_patients"] > 0) & (df["gridlock_next_4h_stress"] == 0)]
     if normal_df.empty:
         normal_df = df
+    arrival_df = df[df["admissions_count"] > 0]
 
-    labels, pct_diffs, hover_texts, colors = [], [], [], []
+    labels, display_diffs, hover_texts, colors = [], [], [], []
     for col, label in metrics:
-        baseline = float(normal_df[col].mean()) if col in normal_df.columns else 1.0
+        if col == "admissions_count" and not arrival_df.empty:
+            baseline = float(arrival_df[col].mean())
+        else:
+            baseline = float(normal_df[col].mean()) if col in normal_df.columns else 1.0
         inp_key = "avg_ed_duration_min" if col == "avg_ed_duration_min_filled" else col
         current = float(input_dict.get(inp_key, input_dict.get(col, baseline)))
-        delta_pct = ((current - baseline) / max(baseline, 1e-6)) * 100.0
+        raw_delta = ((current - baseline) / max(baseline, 1e-6)) * 100.0
+        clamped_delta = float(np.clip(raw_delta, -100.0, 250.0))
         labels.append(label)
-        pct_diffs.append(round(delta_pct, 1))
-        hover_texts.append(f"Current: {current:.1f} vs Normal Active Avg: {baseline:.1f} ({delta_pct:+.1f}%)")
-        colors.append("#ef4444" if delta_pct > 40 else ("#f59e0b" if delta_pct > 10 else "#22c55e"))
+        display_diffs.append(round(clamped_delta, 1))
+        hover_texts.append(f"Current: {current:.1f} vs Active Baseline: {baseline:.1f} ({raw_delta:+.0f}%)")
+        colors.append("#ef4444" if raw_delta > 45 else ("#f59e0b" if raw_delta > 10 else "#22c55e"))
 
     fig = go.Figure(
         go.Bar(
-            x=pct_diffs,
+            x=display_diffs,
             y=labels,
             orientation="h",
             marker_color=colors,
-            text=[f"{v:+.0f}%" for v in pct_diffs],
+            text=[f"{v:+.0f}%" for v in display_diffs],
             textposition="outside",
             hovertext=hover_texts,
             hoverinfo="text",
@@ -475,7 +495,7 @@ def plot_live_risk_comparison(input_dict: dict[str, Any], df: pd.DataFrame) -> g
     )
     fig.add_vline(x=0, line_color="#94a3b8", line_width=1.4)
     _apply_theme(fig, "Current Scenario vs. Normal Active ER Baseline", height=280)
-    fig.update_xaxes(title="% Deviation from Normal Active Avg")
+    fig.update_xaxes(title="% Deviation from Active ER Baseline", range=[-115, 290])
     fig.update_yaxes(title="")
     return fig
 

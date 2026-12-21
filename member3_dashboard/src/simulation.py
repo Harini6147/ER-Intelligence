@@ -171,6 +171,20 @@ def explain_stage_prediction(
         w = np.asarray(estimator.feature_importances_, dtype=float)
         if len(w) == len(feat_names):
             importances = dict(zip(feat_names, w))
+    elif hasattr(estimator, "estimators_"):
+        sub_w = []
+        for sub in estimator.estimators_:
+            leaf = sub.steps[-1][1] if hasattr(sub, "steps") else sub
+            if hasattr(leaf, "feature_importances_"):
+                w = np.asarray(leaf.feature_importances_, dtype=float)
+            elif hasattr(leaf, "coef_"):
+                w = np.abs(np.asarray(leaf.coef_, dtype=float)).ravel()
+            else:
+                w = None
+            if w is not None and len(w) == len(feat_names) and w.sum() > 0:
+                sub_w.append(w / w.sum())
+        if sub_w:
+            importances = dict(zip(feat_names, np.mean(sub_w, axis=0)))
 
     checks = [
         ("er_occupancy_pct", "er_occupancy_pct", "%", "ER occupancy"),

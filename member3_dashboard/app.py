@@ -809,6 +809,44 @@ elif page == "Bottleneck Analysis":
 # ==================== PAGE 6: WHAT-IF SCENARIO LAB ====================
 elif page == "What-If Scenario":
     st.markdown("### 🎛️ Custom What-If Scenario & Live ML Predictor")
+    st.caption(
+        "Adjust any slider below or click a quick preset to test live 4-Hour Gridlock Probability and Patient LOS predictions."
+    )
+
+    def _apply_whatif_preset(h: int, d: int, adm: int, pts: int, em: float, ed: float, cl: int) -> None:
+        st.session_state["manual_hour"] = h
+        st.session_state["manual_day"] = d
+        st.session_state["manual_admissions"] = adm
+        st.session_state["manual_active_pts"] = pts
+        st.session_state["manual_emerg"] = em
+        st.session_state["manual_ed_dur"] = ed
+        st.session_state["manual_cluster"] = cl
+
+    wp1, wp2, wp3 = st.columns(3)
+    with wp1:
+        st.button(
+            "🟢 Quiet Baseline (20 pts, 1/hr)",
+            on_click=_apply_whatif_preset,
+            args=(10, 1, 1, 20, 25.0, 210.0, 2),
+            width="stretch",
+        )
+    with wp2:
+        st.button(
+            "🟡 Rising Surge (35 pts, 5/hr)",
+            on_click=_apply_whatif_preset,
+            args=(19, 3, 5, 35, 75.0, 420.0, 0),
+            width="stretch",
+        )
+    with wp3:
+        st.button(
+            "🔴 Code Blue Peak (43 pts, 8/hr)",
+            on_click=_apply_whatif_preset,
+            args=(21, 5, 8, 43, 95.0, 560.0, 1),
+            type="primary",
+            width="stretch",
+        )
+
+    st.markdown('<div style="height:6px;"></div>', unsafe_allow_html=True)
     in_c, out_c = st.columns([1.05, 1.45])
     with in_c:
         m_hour = st.slider("Hour of Day (0–23)", 0, 23, key="manual_hour")
