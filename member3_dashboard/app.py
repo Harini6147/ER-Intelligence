@@ -825,23 +825,23 @@ elif page == "What-If Scenario":
     wp1, wp2, wp3 = st.columns(3)
     with wp1:
         st.button(
-            "🟢 Quiet Baseline (20 pts, 1/hr)",
+            "🟢 Quiet Baseline (20 pts, 44%)",
             on_click=_apply_whatif_preset,
             args=(10, 1, 1, 20, 25.0, 210.0, 2),
             width="stretch",
         )
     with wp2:
         st.button(
-            "🟡 Rising Surge (35 pts, 5/hr)",
+            "🟡 Pre-Breach Surge (40 pts, 89%)",
             on_click=_apply_whatif_preset,
-            args=(19, 3, 5, 35, 75.0, 420.0, 0),
+            args=(14, 1, 2, 40, 100.0, 350.0, 0),
             width="stretch",
         )
     with wp3:
         st.button(
-            "🔴 Code Blue Peak (43 pts, 8/hr)",
+            "🔴 Code Blue Peak (44 pts, 98%)",
             on_click=_apply_whatif_preset,
-            args=(21, 5, 8, 43, 95.0, 560.0, 1),
+            args=(16, 1, 3, 44, 100.0, 420.0, 1),
             type="primary",
             width="stretch",
         )
