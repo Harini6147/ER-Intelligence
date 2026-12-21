@@ -92,7 +92,7 @@ def _load_data(er_wing_beds: int):
 def _init_session_state() -> None:
     defaults = {
         "nav_page": "Dashboard",
-        "sim_stage": 3,
+        "sim_stage": 4,  # Opens on Stage 4 (Pre-Breach Trauma Surge: 86.7% occ, 85% 4-Hr ML Risk -> breaches 93% in 2h!)
         "total_beds": ER_WING_STRESS_BEDS_DEFAULT,
         "stage6_extra_beds": 10,
         "stage6_wait_reduction": 20,
@@ -914,14 +914,31 @@ elif page == "About":
 
     metrics_json = model_status.get("metrics", {})
     if metrics_json:
-        st.markdown("#### Active Model Evaluation Summary")
-        em1, em2 = st.columns(2)
-        with em1:
-            st.markdown("**Module 2 — LOS Regression**")
-            st.json(metrics_json.get("los_model", {}))
-        with em2:
-            st.markdown("**Module 3 — 4-Hr Gridlock Classification**")
-            st.json(metrics_json.get("gridlock_model", {}))
+        st.markdown("#### Member 2 Model Evaluation Summary (`reports/model_metrics.json`)")
+        grid_m = metrics_json.get("gridlock_model", {})
+        los_m = metrics_json.get("los_model", {})
+
+        st.markdown(f"**Module 3 — 4-Hour Gridlock Classification (`{grid_m.get('model', grid_m.get('algorithm', 'Classifier'))}`)**")
+        g1, g2, g3, g4, g5 = st.columns(5)
+        g1.metric("Accuracy", f"{float(grid_m.get('accuracy', 0)) * 100:.1f}%" if "accuracy" in grid_m else "—")
+        g2.metric("Precision", f"{float(grid_m.get('precision', 0)) * 100:.1f}%")
+        g3.metric("Recall", f"{float(grid_m.get('recall', 0)) * 100:.1f}%")
+        g4.metric("F1 Score", f"{float(grid_m.get('f1_score', grid_m.get('f1', 0))):.3f}")
+        g5.metric("ROC-AUC", f"{float(grid_m.get('roc_auc', 0)):.3f}")
+        if grid_m.get("validation_warning"):
+            st.warning(f"**Validation Note (Member 2):** {grid_m['validation_warning']}")
+
+        st.markdown(f"**Module 2 — Patient Length of Stay Regression (`{los_m.get('model', los_m.get('algorithm', 'Regressor'))}`)**")
+        l1, l2, l3, l4 = st.columns(4)
+        l1.metric("MAE", f"{float(los_m.get('mae_hours', 0)):.1f} hrs" if "mae_hours" in los_m else "—")
+        l2.metric("RMSE", f"{float(los_m.get('rmse_hours', 0)):.1f} hrs")
+        l3.metric("R² Score", f"{float(los_m.get('r2_score', los_m.get('r2', 0))):.3f}")
+        l4.metric("Split", str(los_m.get("evaluation_method", "80/20")))
+        if los_m.get("performance_note"):
+            st.info(f"**Performance Note (Member 2):** {los_m['performance_note']}")
+
+        with st.expander("View Raw `reports/model_metrics.json`"):
+            st.json(metrics_json)
 
     st.code(
         "Read-only paths consumed from ER-Intelligence repo root:\n"

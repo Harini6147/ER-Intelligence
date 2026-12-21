@@ -181,11 +181,15 @@ def load_member1_hourly(er_wing_beds: int = ER_WING_STRESS_BEDS_DEFAULT) -> pd.D
 
 def load_model_file(path: Path) -> Any:
     """Safely load a scikit-learn .pkl artifact saved with joblib or pickle."""
-    try:
-        return joblib.load(path)
-    except Exception:
-        with open(path, "rb") as f:
-            return pickle.load(f)
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        try:
+            return joblib.load(path)
+        except Exception:
+            with open(path, "rb") as f:
+                return pickle.load(f)
 
 
 def resolve_models() -> tuple[Any, Any, dict[str, Any]]:

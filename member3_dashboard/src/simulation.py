@@ -125,32 +125,45 @@ def _pick_closest_row(
 
 
 def select_stage_indices(df: pd.DataFrame) -> dict[int, int]:
-    """Select 6 real hourly timestamps from Member 1's hourly_processed.csv."""
+    """Select 6 distinct, chronologically escalating real timestamps from Member 1's hourly_processed.csv."""
     if df.empty:
         return {i: 0 for i in range(1, 7)}
 
     peak_occ = float(df["er_occupancy_pct"].max())
-
-    # Scale target occupancies gracefully whether user is in 45-bed ER stress-test or 135-bed mode
     scale = min(1.0, peak_occ / 95.0) if peak_occ > 0 else 1.0
 
-    m1 = (df["active_patients"] > 0) & (df["er_occupancy_pct"].between(35 * scale, 62 * scale))
-    m2 = (df["admissions_count"] >= 1) & (df["er_occupancy_pct"].between(62 * scale, 80 * scale))
-    m3 = (df["arrival_cluster"] == 1) & (df["er_occupancy_pct"] >= 60 * scale)
-    if not m3.any():
-        m3 = df["arrival_cluster"] == 1
+    # Stage 1: Stable baseline — strictly Steady/Elective (Cluster 2) or Quiet (-1), never Trauma Surge
+    m1 = (df["arrival_cluster"] == 2) & (df["er_occupancy_pct"].between(35 * scale, 65 * scale))
+    if not m1.any():
+        m1 = df["arrival_cluster"].isin([2, -1]) & (df["er_occupancy_pct"].between(35 * scale, 62 * scale))
+
+    # Stage 2: Rising Volume — Seasonal / Emergency Wave (Cluster 0) climbing toward 73%
+    m2 = (df["arrival_cluster"] == 0) & (df["er_occupancy_pct"].between(65 * scale, 78 * scale))
+    if not m2.any():
+        m2 = (df["admissions_count"] >= 1) & (df["er_occupancy_pct"].between(62 * scale, 80 * scale))
+
+    # Stage 4 (picked before Stage 3 so Stage 3 stays distinct!): Pre-breach hour (<=90% occ, breaches >90% in next 4h)
     m4 = (df["gridlock_next_4h_stress"] == 1) & (df["er_occupancy_pct"] <= GRIDLOCK_THRESHOLD_PCT)
     if not m4.any():
-        m4 = df["er_occupancy_pct"].between(80 * scale, 90 * scale)
-    m5 = df["er_occupancy_pct"] >= max(GRIDLOCK_THRESHOLD_PCT, peak_occ * 0.94)
+        m4 = df["er_occupancy_pct"].between(82 * scale, 90 * scale)
+    idx4 = _pick_closest_row(df, m4, target_occ=87.5 * scale, prefer_admissions=True)
+
+    # Stage 3: Distinct Trauma Surge (Cluster 1) escalating into the danger zone (excluding idx4)
+    m3 = (df["arrival_cluster"] == 1) & (df.index != idx4) & (df["er_occupancy_pct"] >= 60 * scale)
+    if not m3.any():
+        m3 = (df["arrival_cluster"] == 1) & (df.index != idx4)
+    idx3 = _pick_closest_row(df, m3, target_occ=78.0 * scale, prefer_admissions=True)
+
+    # Stage 5: Peak Code Blue breach (>90% occ) preferring an hour with active emergency admissions
+    m5 = (df["er_occupancy_pct"] >= max(GRIDLOCK_THRESHOLD_PCT, peak_occ * 0.94)) & (df["admissions_count"] > 0)
+    if not m5.any():
+        m5 = df["er_occupancy_pct"] >= max(GRIDLOCK_THRESHOLD_PCT, peak_occ * 0.94)
     if not m5.any():
         m5 = df["active_patients"] == df["active_patients"].max()
 
-    idx1 = _pick_closest_row(df, m1, target_occ=54.0 * scale, prefer_admissions=True)
+    idx1 = _pick_closest_row(df, m1, target_occ=54.0 * scale, prefer_admissions=False)
     idx2 = _pick_closest_row(df, m2, target_occ=73.0 * scale, prefer_admissions=True)
-    idx3 = _pick_closest_row(df, m3, target_occ=85.0 * scale, prefer_admissions=True)
-    idx4 = _pick_closest_row(df, m4, target_occ=88.5 * scale, prefer_admissions=True)
-    idx5 = _pick_closest_row(df, m5, target_occ=peak_occ, prefer_admissions=False)
+    idx5 = _pick_closest_row(df, m5, target_occ=peak_occ, prefer_admissions=True)
 
     return {1: idx1, 2: idx2, 3: idx3, 4: idx4, 5: idx5, 6: idx5}
 
