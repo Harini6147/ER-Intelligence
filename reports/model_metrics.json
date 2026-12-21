@@ -1,0 +1,56 @@
+{
+    "project": "ER-Intelligence",
+    "member": "Member 2 - Predictive Modeling",
+    "configuration": {
+        "er_beds": 45,
+        "gridlock_threshold_pct": 90.0,
+        "prediction_horizon_hours": 4
+    },
+    "los_model": {
+        "model": "RandomForestRegressor",
+        "mae_hours": 208.738,
+        "rmse_hours": 296.037,
+        "r2_score": -0.76,
+        "training_rows": 103,
+        "testing_rows": 26,
+        "evaluation_method": "chronological_80_20_split",
+        "target": "los_hours",
+        "features": [
+            "hour_of_day",
+            "day_of_week",
+            "admissions_count",
+            "avg_ed_duration_min",
+            "emergency_pct",
+            "occupancy_pct",
+            "active_patients",
+            "arrival_cluster"
+        ],
+        "performance_note": "Review the metrics carefully. A negative R2 means this model performed worse than predicting the test-set mean."
+    },
+    "gridlock_model": {
+        "model": "RandomForestClassifier",
+        "accuracy": 0.998,
+        "precision": 0.889,
+        "recall": 1.0,
+        "f1_score": 0.941,
+        "roc_auc": 1.0,
+        "training_rows": 2476,
+        "testing_rows": 620,
+        "training_positive_rows": 32,
+        "testing_positive_rows": 8,
+        "positive_gridlock_rows": 40,
+        "total_rows": 3096,
+        "evaluation_method": "stratified_random_80_20_preliminary",
+        "validation_warning": "The positive gridlock examples belong to one continuous episode. Randomly splitting adjacent hourly records can cause temporal leakage and optimistic metrics. Validate with additional independent gridlock episodes before claiming real-world predictive performance.",
+        "features": [
+            "hour_of_day",
+            "day_of_week",
+            "admissions_count",
+            "avg_ed_duration_min",
+            "emergency_pct",
+            "occupancy_pct",
+            "active_patients",
+            "arrival_cluster"
+        ]
+    }
+}
