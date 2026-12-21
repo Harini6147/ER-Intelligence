@@ -10,7 +10,15 @@ Directly consumes:
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime
+from pathlib import Path
+
+# Ensure member3_dashboard/src is resolved before repo-root src/ when launched from repo root (e.g. Streamlit Cloud)
+_DASHBOARD_DIR = str(Path(__file__).resolve().parent)
+if _DASHBOARD_DIR in sys.path:
+    sys.path.remove(_DASHBOARD_DIR)
+sys.path.insert(0, _DASHBOARD_DIR)
 
 import streamlit as st
 
