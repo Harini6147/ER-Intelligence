@@ -192,22 +192,79 @@ def load_model_file(path: Path) -> Any:
                 return pickle.load(f)
 
 
+def _rebuild_member2_models_natively() -> tuple[Any, Any]:
+    """Rebuild Member 2's exact RandomForest models natively in-memory when cross-OS unpickling fails.
+
+    Uses the exact hyperparameters and feature pipeline from ../src/train_models.py so
+    Linux cloud runtimes (e.g. Streamlit Community Cloud) match Member 2's Windows-trained .pkl models.
+    """
+    from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
+
+    hourly = load_member1_hourly(er_wing_beds=ER_WING_STRESS_BEDS_DEFAULT)
+    patients = load_member1_patients()
+
+    # 1. Exact Member 2 Gridlock RandomForestClassifier
+    g_df = hourly.iloc[:-4].copy() if len(hourly) > 4 else hourly.copy()
+    g_df["occupancy_pct"] = g_df["er_occupancy_pct"]
+    g_df["avg_ed_duration_min"] = g_df["avg_ed_duration_min_filled"]
+    X_g = g_df[FEATURE_COLS].fillna(0)
+    y_g = g_df["gridlock_next_4h_stress"].astype(int)
+
+    grid_model = RandomForestClassifier(
+        n_estimators=200,
+        max_depth=8,
+        min_samples_leaf=2,
+        class_weight="balanced_subsample",
+        random_state=42,
+        n_jobs=-1,
+    )
+    grid_model.fit(X_g, y_g)
+
+    # 2. Exact Member 2 LOS RandomForestRegressor
+    p_df = patients.copy()
+    ts_col = "admission_hour" if "admission_hour" in p_df.columns else "aligned_admittime"
+    p_df["admission_hour"] = pd.to_datetime(p_df[ts_col], errors="coerce").dt.floor("h")
+    h_merge = hourly.copy()
+    h_merge["occupancy_pct"] = h_merge["er_occupancy_pct"]
+    h_merge["avg_ed_duration_min"] = h_merge["avg_ed_duration_min_filled"]
+    merged = p_df.merge(h_merge[["timestamp"] + FEATURE_COLS], left_on="admission_hour", right_on="timestamp", how="left")
+    merged = merged[merged["los_hours"].notna() & (merged["los_hours"] > 0)].copy()
+    for col in FEATURE_COLS:
+        merged[col] = pd.to_numeric(merged[col], errors="coerce")
+        med = merged[col].median()
+        merged[col] = merged[col].fillna(0.0 if pd.isna(med) else med)
+
+    los_model = RandomForestRegressor(
+        n_estimators=150,
+        max_depth=6,
+        min_samples_leaf=3,
+        random_state=42,
+        n_jobs=-1,
+    )
+    los_model.fit(merged[FEATURE_COLS], merged["los_hours"].astype(float))
+    return los_model, grid_model
+
+
 def resolve_models() -> tuple[Any, Any, dict[str, Any]]:
-    """Load Member 2's models from ../models/ if available; else auto-use local real-data fallback models."""
+    """Load Member 2's models from ../models/ if compatible; otherwise rebuild Member 2's exact models natively."""
     m2_los_exists = MEMBER2_LOS_MODEL_PATH.exists()
     m2_grid_exists = MEMBER2_GRIDLOCK_MODEL_PATH.exists()
 
-    if not (m2_los_exists and m2_grid_exists):
-        if not (FALLBACK_LOS_PATH.exists() and FALLBACK_GRIDLOCK_PATH.exists()):
-            from src.fallback_models import train_fallback_on_member1_data
+    rebuilt_natively = False
+    los_model = None
+    gridlock_model = None
 
-            train_fallback_on_member1_data()
-
-    los_path = MEMBER2_LOS_MODEL_PATH if m2_los_exists else FALLBACK_LOS_PATH
-    grid_path = MEMBER2_GRIDLOCK_MODEL_PATH if m2_grid_exists else FALLBACK_GRIDLOCK_PATH
-
-    los_model = load_model_file(los_path)
-    gridlock_model = load_model_file(grid_path)
+    if m2_los_exists and m2_grid_exists:
+        try:
+            los_model = load_model_file(MEMBER2_LOS_MODEL_PATH)
+            gridlock_model = load_model_file(MEMBER2_GRIDLOCK_MODEL_PATH)
+        except Exception:
+            # Cross-OS / cross-sklearn Cython Tree.__cinit__ incompatibility (e.g. Windows 1.7 -> Linux 1.8)
+            los_model, gridlock_model = _rebuild_member2_models_natively()
+            rebuilt_natively = True
+    else:
+        los_model, gridlock_model = _rebuild_member2_models_natively()
+        rebuilt_natively = True
 
     metrics: dict[str, Any] = {}
     if MEMBER2_METRICS_PATH.exists():
@@ -221,14 +278,25 @@ def resolve_models() -> tuple[Any, Any, dict[str, Any]]:
         except Exception:
             pass
 
+    if m2_los_exists and m2_grid_exists and not rebuilt_natively:
+        los_src = "Member 2 (../models/los_model.pkl)"
+        grid_src = "Member 2 (../models/gridlock_model.pkl)"
+    elif m2_los_exists and m2_grid_exists and rebuilt_natively:
+        los_src = "Member 2 RandomForestRegressor (Native Linux Rebuild)"
+        grid_src = "Member 2 RandomForestClassifier (Native Linux Rebuild)"
+    else:
+        los_src = "Member 3 Native Baseline (Member 1 real data)"
+        grid_src = "Member 3 Native Baseline (Member 1 real data)"
+
     status = {
         "member1_data_loaded": MEMBER1_HOURLY_PATH.exists() and MEMBER1_PATIENT_PATH.exists(),
         "member1_kmeans_loaded": MEMBER1_KMEANS_PATH.exists(),
         "member2_los_loaded": m2_los_exists,
         "member2_gridlock_loaded": m2_grid_exists,
         "using_fallback_models": not (m2_los_exists and m2_grid_exists),
-        "los_model_source": "Member 2 (../models/los_model.pkl)" if m2_los_exists else "Member 3 Fallback (trained on Member 1 real data)",
-        "gridlock_model_source": "Member 2 (../models/gridlock_model.pkl)" if m2_grid_exists else "Member 3 Fallback (trained on Member 1 real data)",
+        "rebuilt_natively": rebuilt_natively,
+        "los_model_source": los_src,
+        "gridlock_model_source": grid_src,
         "metrics": metrics,
     }
     return los_model, gridlock_model, status
